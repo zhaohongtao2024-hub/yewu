@@ -21,6 +21,11 @@ class Settings(BaseSettings):
     # 文件上传
     UPLOAD_DIR: str = "uploads"
 
+    # 企查查账号
+    QCC_USERNAME: str = ""
+    QCC_PASSWORD: str = ""
+    QCC_SESSION_FILE: str = ".qcc_session.json"  # 登录 session 缓存文件
+
     # CORS
     CORS_ORIGINS: list[str] = ["*"]
 

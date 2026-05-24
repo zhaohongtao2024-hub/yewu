@@ -65,6 +65,7 @@ export const api = {
   getCompanies: (customerId) => fetchAPI(`/customers/${customerId}/companies`),
   addCompany: (customerId, data) => fetchAPI(`/customers/${customerId}/companies`, { method: 'POST', body: JSON.stringify(data) }),
   updateCompany: (companyId, data) => fetchAPI(`/customers/companies/${companyId}`, { method: 'PUT', body: JSON.stringify(data) }),
+  addShareholder: (companyId, data) => fetchAPI(`/customers/companies/${companyId}/shareholders`, { method: 'POST', body: JSON.stringify(data) }),
 
   // Users
   getUsers: () => fetchAPI('/users'),
@@ -122,4 +123,12 @@ export const api = {
   },
   escalateOrder: (caseId, reason) => fetchAPI('/escalations', { method: 'POST', body: JSON.stringify({ case_id: caseId, trigger_reason: reason }) }),
   resolveEscalation: (escalationId, data) => fetchAPI(`/escalations/${escalationId}/resolve`, { method: 'POST', body: JSON.stringify(data) }),
+
+  // 企查查 - 公司信息自动抓取
+  qccSearch: (name) => fetchAPI(`/qcc/search?name=${encodeURIComponent(name)}`),
+  qccDetail: (companyName, detailUrl = null) => {
+    let endpoint = `/qcc/detail?company_name=${encodeURIComponent(companyName)}`;
+    if (detailUrl) endpoint += `&detail_url=${encodeURIComponent(detailUrl)}`;
+    return fetchAPI(endpoint);
+  },
 };

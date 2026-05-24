@@ -43,7 +43,7 @@ app.add_middleware(
 
 # ── 注册路由 ──────────────────────────────────────────
 
-from app.api import auth, users, customers, cases, flow_config, flow_engine, escalations, notifications, client_portal, knowledge, uploads
+from app.api import auth, users, customers, cases, flow_config, flow_engine, escalations, notifications, client_portal, knowledge, uploads, qcc
 app.include_router(auth.router, prefix=settings.API_PREFIX)
 app.include_router(users.router, prefix=settings.API_PREFIX)
 app.include_router(customers.router, prefix=settings.API_PREFIX)
@@ -55,10 +55,18 @@ app.include_router(notifications.router, prefix=settings.API_PREFIX)
 app.include_router(client_portal.router, prefix=settings.API_PREFIX)
 app.include_router(knowledge.router, prefix=settings.API_PREFIX)
 app.include_router(uploads.router, prefix=settings.API_PREFIX)
+app.include_router(qcc.router, prefix=settings.API_PREFIX)
 
 # ── 静态文件服务（上传文件可通过 HTTP 访问）────────────
 os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=settings.UPLOAD_DIR), name="uploads")
+
+
+@app.on_event("shutdown")
+async def on_shutdown():
+    """应用关闭时释放 Playwright 浏览器资源"""
+    from app.services import qcc_scraper
+    await qcc_scraper.shutdown()
 
 
 @app.get("/")
