@@ -124,102 +124,117 @@ async def _check_login(page) -> bool:
 
 async def _login(page, username: str, password: str) -> bool:
     """
-    执行账号密码登录。
-    qcc.com 登录页默认展示手机验证码，需要先切换到密码登录 tab。
+    执行账号密码登录（基于真实页面探测结果）。
+
+    qcc.com 真实 selector（探测于 2026-05）：
+    - 密码登录 tab:  .qcc-login-phone-tabs-item:has-text("密码登录")
+    - 账号输入框:    input[placeholder="请输入手机号码/用户名"]
+    - 密码输入框:    input[type="password"]
+    - 登录按钮:      .qccd-btn-primary / button:has-text("登录")
     """
-    logger.info("Logging in: %s", username)
+    logger.info("Logging in to QCC: %s", username)
     try:
         await page.goto(QCC_LOGIN_URL, wait_until="domcontentloaded", timeout=20000)
         await asyncio.sleep(2)
 
-        # ── 切换到账号密码登录 ──
-        # qcc.com 登录页有两个 tab：扫码/短信 | 账号密码
-        # 根据实际页面结构，tab 可能是 <li>、<span>、<a> 等
-        pwd_tab_candidates = [
-            'text=账号密码登录',
-            'text=密码登录',
-            'text=账号登录',
-            'li:has-text("密码")',
-            'span:has-text("密码登录")',
-            '[data-type="pwd"]',
-            '[data-tab="pwd"]',
-            '.login-tab-item:has-text("密码")',
+        # ── 切换到「密码登录」tab ──
+        tab_sel = '.qcc-login-phone-tabs-item:has-text("密码登录")'
+        try:
+            tab = page.locator(tab_sel).first
+            if await tab.is_visible(timeout=3000):
+                await tab.click()
+                await asyncio.sleep(1)
+                logger.info("Switched to password login tab")
+        except Exception:
+            logger.warning("Password tab not found, trying fallback selectors")
+            for sel in ['text=密码登录', '[data-type="pwd"]', 'li:has-text("密码登录")']:
+                try:
+                    el = page.locator(sel).first
+                    if await el.is_visible(timeout=1500):
+                        await el.click()
+                        await asyncio.sleep(0.8)
+                        break
+                except Exception:
+                    continue
+
+        # ── 填写账号（密码 tab 的账号框） ──
+        # 根据探测：class 包含 qcc-log 的 input 是密码 tab 的账号输入
+        user_selectors = [
+            'input[placeholder="请输入手机号码/用户名"]',
+            'input.qcc-log',
+            'input.qcc-login-quick-login-phone.qcc-log',
         ]
-        for sel in pwd_tab_candidates:
+        username_filled = False
+        for sel in user_selectors:
             try:
                 el = page.locator(sel).first
-                if await el.count() > 0 and await el.is_visible(timeout=1500):
+                if await el.is_visible(timeout=2000):
                     await el.click()
-                    await asyncio.sleep(0.8)
-                    logger.info("Switched to password tab: %s", sel)
+                    await el.fill(username)
+                    username_filled = True
+                    logger.info("Filled username with: %s", sel)
                     break
             except Exception:
                 continue
 
-        # ── 填写账号 ──
-        user_input_candidates = [
-            'input[name="username"]',
-            'input[placeholder*="手机号"]',
-            'input[placeholder*="账号"]',
-            'input[type="tel"]',
-            'input[type="text"]:visible',
-        ]
-        for sel in user_input_candidates:
-            try:
-                el = page.locator(sel).first
-                if await el.is_visible(timeout=2000):
-                    await el.triple_click()
-                    await el.type(username, delay=60)
-                    logger.info("Filled username: %s", sel)
-                    break
-            except Exception:
-                continue
+        if not username_filled:
+            logger.error("Cannot find username input field")
+            return False
 
         # ── 填写密码 ──
-        pwd_input_candidates = [
-            'input[type="password"]',
-            'input[name="password"]',
-            'input[placeholder*="密码"]',
-        ]
-        for sel in pwd_input_candidates:
-            try:
-                el = page.locator(sel).first
-                if await el.is_visible(timeout=2000):
-                    await el.triple_click()
-                    await el.type(password, delay=60)
-                    logger.info("Filled password: %s", sel)
-                    break
-            except Exception:
-                continue
+        try:
+            pwd_el = page.locator('input[type="password"]').first
+            await pwd_el.click()
+            await pwd_el.fill(password)
+            logger.info("Filled password")
+        except Exception as e:
+            logger.error("Cannot fill password: %s", e)
+            return False
 
         await asyncio.sleep(0.5)
 
-        # ── 点击登录 ──
-        submit_candidates = [
-            'button[type="submit"]',
+        # ── 点击登录按钮 ──
+        # 真实按钮 text="立即登录" class=qccd-btn-primary qccd-btn-lg qccd-btn-block
+        submit_selectors = [
+            'button:has-text("立即登录")',
+            '.qccd-btn-lg.qccd-btn-primary',
+            '.qccd-btn-primary:has-text("登录")',
             'button:has-text("登录")',
-            'input[type="submit"]',
-            '.login-btn',
-            '.btn-login',
-            '.submit',
+            'button[type="submit"]',
         ]
-        for sel in submit_candidates:
+        submitted = False
+        for sel in submit_selectors:
             try:
                 el = page.locator(sel).first
                 if await el.is_visible(timeout=2000):
                     await el.click()
-                    logger.info("Clicked submit: %s", sel)
+                    submitted = True
+                    logger.info("Clicked login button: %s", sel)
                     break
             except Exception:
                 continue
 
-        # 等待跳转离开登录页（最多15秒）
-        await page.wait_for_url(
-            lambda url: "login" not in url.lower(),
-            timeout=15000,
-        )
+        if not submitted:
+            logger.warning("Login button not found, trying keyboard Enter")
+            await page.keyboard.press("Enter")
+
+        # ── 等待登录成功，最多 30 秒 ──
+        # qcc.com 使用极验 GeeTest 验证码，headless 模式无法自动处理
+        # 首次须在有头模式下手动完成，之后 session 自动复用
+        try:
+            await page.wait_for_url(
+                lambda url: "login" not in url.lower() and "weblogin" not in url.lower(),
+                timeout=30000,
+            )
+        except Exception:
+            await asyncio.sleep(5)
+            current_url = page.url
+            if "login" in current_url.lower():
+                logger.error("Login timeout (GeeTest captcha?). URL: %s", current_url)
+                return False
+
         await asyncio.sleep(1.5)
-        logger.info("Login success. URL: %s", page.url)
+        logger.info("Login success. Current URL: %s", page.url)
         return True
 
     except Exception as e:
